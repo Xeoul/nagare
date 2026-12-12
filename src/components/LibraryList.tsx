@@ -13,6 +13,7 @@ const KIND_LABEL: Record<LibraryItem["kind"], string> = {
   classic: "Aozora Bunko",
   starter: "Graded reading",
   reader: "Wikibooks",
+  shared: "From a link",
 };
 
 export default function LibraryList() {
