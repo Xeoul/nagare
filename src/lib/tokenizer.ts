@@ -1,7 +1,29 @@
 import kuromoji, { type IpadicFeatures, type Tokenizer } from "kuromoji";
+import BrowserDictionaryLoader from "kuromoji/src/loader/BrowserDictionaryLoader";
 import { assetUrl } from "@/lib/base-path";
+import { download } from "@/lib/download";
 
 export type Token = IpadicFeatures;
+
+// Kuromoji unzips its dictionary (~18MB zipped, ~95MB unzipped) in JavaScript
+// on the main thread, which was the biggest single cost of opening a book.
+// The browser's own unzipping does the same job several times faster and in
+// small pieces, so the page never freezes for it; kuromoji's way stays as the
+// fallback for browsers without it (Safari before 16.4).
+const loader = BrowserDictionaryLoader.prototype;
+const loadWithKuromoji = loader.loadArrayBuffer;
+loader.loadArrayBuffer = function (url, callback) {
+  if (typeof DecompressionStream === "undefined") {
+    loadWithKuromoji.call(this, url, callback);
+    return;
+  }
+  download(url)
+    .then((zipped) => new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
+    .then(
+      (buffer) => callback(null, buffer),
+      (err) => callback(err, null),
+    );
+};
 
 let tokenizerPromise: Promise<Tokenizer<IpadicFeatures>> | null = null;
 

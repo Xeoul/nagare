@@ -12,6 +12,7 @@ import ContinueReading from "@/components/ContinueReading";
 import BottomNav from "@/components/BottomNav";
 import PageHeader from "@/components/PageHeader";
 import { BookmarkIcon } from "@/components/icons";
+import { prefetchReaderFiles } from "@/lib/prefetch";
 import { preloadTranslationModel } from "@/lib/translate";
 
 // The commit this build was made from (set by the Pages workflow), shown at the
@@ -21,9 +22,11 @@ const BUILD_ID = (process.env.NEXT_PUBLIC_BUILD_ID ?? "local").slice(0, 7);
 export default function LibraryPage() {
   // Start loading the translation model in the background while you pick
   // something to read, so it's ready (or nearly) by the time the reader asks
-  // for it. It loads quietly, with no progress bar on this page.
+  // for it. It loads quietly, with no progress bar on this page. The files a
+  // book can't open without go first: at ~110MB the model would otherwise take
+  // most of the connection and hold the first book up.
   useEffect(() => {
-    preloadTranslationModel();
+    void prefetchReaderFiles().then(preloadTranslationModel);
   }, []);
 
   return (

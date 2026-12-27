@@ -159,6 +159,27 @@ body {
   color-scheme: dark;
 }
 
+/* Each paragraph of the reader's text (see Reader.tsx). Chrome lays out and
+   repaints a chapter that is one long run of text all over again for any change
+   in it, even underlining a tapped word; with a block per paragraph it only
+   redoes that one. The block takes the place of a line break, and one-line
+   orphans and widows keep the pages breaking where the plain text would.
+   Safari doesn't have that problem, and sets a block's first line of furigana
+   slightly lower, so there (the feature query) the blocks stay out of the layout. */
+.paragraph {
+  display: contents;
+}
+@supports not ((-webkit-touch-callout: none) or (font: -apple-system-body)) {
+  .paragraph {
+    display: block;
+    orphans: 1;
+    widows: 1;
+  }
+  .paragraph-break {
+    display: none;
+  }
+}
+
 /* iOS 26 draws a blur over the top of an installed web app, covering the
    status bar and some of the page under it. WebKit skips that blur when a
    fixed box with a background (taller than ~10px, nearly full width) covers
