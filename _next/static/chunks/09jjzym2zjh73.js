@@ -1,0 +1,1 @@
+(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["object"==typeof document?document.currentScript:void 0,31993,a=>{a.q("/nagare/_next/static/media/ort-wasm-simd-threaded.asyncify.2ok1tzgc18g85.wasm")},73212,a=>{a.q("/nagare/_next/static/media/ort.webgpu.bundle.min.0w-bo71-wtqi2.mjs")}]);
