@@ -1,0 +1,50 @@
+# Type check, lint and a full static build on every pull request (and on main
+# after merging). There is no test suite yet: when one is added, run it here.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Read-only token, and each action pinned to an exact commit (the version it
+# was at is in the comment) - a tag can be moved to other code later, a
+# commit can't.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+
+      # Installs exactly what package-lock.json says, and fails if it doesn't
+      # match package.json.
+      - run: npm ci
+
+      # Writes the route types and next-env.d.ts, which aren't committed.
+      - run: npx next typegen
+
+      - run: npx tsc --noEmit
+
+      - run: npm run lint
+
+      # The same static export pages.yml publishes.
+      - name: Build static export
+        run: npm run build
+        env:
+          NAGARE_STATIC_EXPORT: "1"
+          NEXT_PUBLIC_BASE_PATH: /nagare
