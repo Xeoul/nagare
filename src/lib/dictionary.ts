@@ -1,4 +1,7 @@
 import { assetUrl } from "@/lib/base-path";
+import { download } from "@/lib/download";
+
+export const DICTIONARY_URL = assetUrl("/dictionary/jmdict-common.json");
 
 export type JmdictEntry = {
   reading: string;
@@ -43,11 +46,8 @@ let jmdictPromise: Promise<JmdictLookup | null> | null = null;
  */
 export function loadDictionary(): Promise<JmdictLookup | null> {
   if (!jmdictPromise) {
-    jmdictPromise = fetch(assetUrl("/dictionary/jmdict-common.json"))
-      .then((res) => {
-        if (!res.ok) throw new Error(`Dictionary fetch failed: ${res.status}`);
-        return res.json() as Promise<JmdictLookup>;
-      })
+    jmdictPromise = download(DICTIONARY_URL)
+      .then((data) => new Response(data).json() as Promise<JmdictLookup>)
       .catch((err) => {
         console.error("Couldn't load the dictionary", err);
         return null;

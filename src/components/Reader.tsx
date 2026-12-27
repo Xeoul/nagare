@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -54,14 +55,22 @@ const CHARS_PER_MINUTE = 250;
 
 type Selected = { index: number; token: Token; entry: JmdictEntry | null };
 
-function Sentence({
+const indexWithin = (selected: Selected | null, startIndex: number, sentence: Token[]) =>
+  selected && selected.index >= startIndex && selected.index < startIndex + sentence.length ? selected.index : null;
+
+const LINE_BREAK = /^\r?\n/;
+
+// Memoized: a chapter is thousands of words, and turning a page, scrolling or
+// tapping one word would otherwise draw every one of them again. Keep the props
+// stable (no inline functions or objects) or that comes back.
+const Sentence = memo(function Sentence({
   sentence,
   startIndex,
+  hideLineBreak,
   showFurigana,
   showTranslation,
   grammarAt,
   vertical,
-  dictionary,
   selectedIndex,
   onSelect,
   registerRef,
@@ -70,14 +79,16 @@ function Sentence({
 }: {
   sentence: Token[];
   startIndex: number;
+  /** Whether the line break this sentence starts with is already made by its paragraph block. */
+  hideLineBreak: boolean;
   showFurigana: boolean;
   showTranslation: boolean;
   /** Token index → the grammar pattern covering it, when grammar hints are on. */
   grammarAt: ReadonlyMap<number, GrammarMatch> | null;
   vertical: boolean;
-  dictionary: JmdictLookup | null;
+  /** The selected word's token index when it's in this sentence, otherwise null. */
   selectedIndex: number | null;
-  onSelect: (selected: Selected) => void;
+  onSelect: (index: number, token: Token) => void;
   registerRef: (startIndex: number, el: HTMLElement | null) => void;
   onActivate: (startIndex: number) => void;
   isActive: boolean;
@@ -160,21 +171,13 @@ function Sentence({
               role="button"
               tabIndex={0}
               onClick={() => {
-                onSelect({
-                  index,
-                  token,
-                  entry: lookupDictionary(lookupKey(token), token.surface_form, dictionary, token),
-                });
+                onSelect(index, token);
                 activate?.();
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" && event.key !== " ") return;
                 event.preventDefault();
-                onSelect({
-                  index,
-                  token,
-                  entry: lookupDictionary(lookupKey(token), token.surface_form, dictionary, token),
-                });
+                onSelect(index, token);
               }}
               className={`cursor-pointer rounded transition-colors hover:bg-ink/5 focus-visible:bg-ink/5 focus-visible:outline-none ${
                 selectedIndex === index
@@ -192,7 +195,15 @@ function Sentence({
               className={`whitespace-pre-wrap ${activate ? "cursor-pointer" : ""}`}
               onClick={activate}
             >
-              {token.surface_form}
+              {i === 0 && hideLineBreak ? (
+                <>
+                  {/* Hidden by the block rather than dropped, so highlighted text still has it. */}
+                  <span className="paragraph-break">{LINE_BREAK.exec(token.surface_form)?.[0]}</span>
+                  {token.surface_form.replace(LINE_BREAK, "")}
+                </>
+              ) : (
+                token.surface_form
+              )}
             </span>
           );
         })}
@@ -208,7 +219,7 @@ function Sentence({
       )}
     </>
   );
-}
+});
 
 /** A subtitle-style bar showing the translation for whichever sentence is currently centered in view. */
 function TranslationCaption({ text }: { text: string | null }) {
@@ -257,7 +268,9 @@ export default function Reader({
   onPageTurn,
 }: Props) {
   const [tokens, setTokens] = useState<Token[] | null>(null);
-  const [dictionary, setDictionary] = useState<JmdictLookup | null>(null);
+  // A ref, not state: it's only read when a word is tapped, and nothing on the
+  // page changes when it arrives.
+  const dictionary = useRef<JmdictLookup | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [modelProgress, setModelProgress] = useState<ModelProgress>(null);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -271,6 +284,11 @@ export default function Reader({
   const registerSentenceRef = useCallback((startIndex: number, el: HTMLElement | null) => {
     if (el) sentenceEls.current.set(startIndex, el);
     else sentenceEls.current.delete(startIndex);
+  }, []);
+
+  const selectWord = useCallback((index: number, token: Token) => {
+    const entry = lookupDictionary(lookupKey(token), token.surface_form, dictionary.current, token);
+    setSelected({ index, token, entry });
   }, []);
 
   useEffect(() => onModelProgress(setModelProgress), []);
@@ -290,7 +308,7 @@ export default function Reader({
     // Independent of tokenizing so a slow dictionary fetch never delays
     // showing the text — clicks just fall back to "not found" until it's in.
     void loadDictionary().then((dict) => {
-      if (active) setDictionary(dict);
+      if (active) dictionary.current = dict;
     });
     return () => {
       active = false;
@@ -332,6 +350,18 @@ export default function Reader({
       return { sentence, startIndex };
     });
   }, [tokens]);
+
+  // The same sentences, grouped into paragraph blocks so Chrome doesn't lay out
+  // the whole chapter again for every change (.paragraph in globals.css). A
+  // block starts where a sentence starts with a line break, and takes its place.
+  const paragraphs = useMemo(() => {
+    const groups: (typeof sentences)[] = [];
+    for (const item of sentences) {
+      if (groups.length === 0 || LINE_BREAK.test(item.sentence[0].surface_form)) groups.push([]);
+      groups[groups.length - 1].push(item);
+    }
+    return groups;
+  }, [sentences]);
 
   // Grammar patterns, found per sentence so one never spans a full stop, as a
   // map from token index to the pattern covering it (for the underline).
@@ -622,6 +652,31 @@ export default function Reader({
     return <p className="px-2 text-sm text-ink-soft">Reading through the text…</p>;
   }
 
+  // Inline translations are blocks that already break the text up, so with those
+  // on the paragraph blocks step out of the layout and the line breaks stay.
+  const paragraphBlocks = !showTranslation || vertical;
+  const chapterText = paragraphs.map((paragraph) => (
+    <div key={paragraph[0].startIndex} className={paragraphBlocks ? "paragraph" : "contents"}>
+      {paragraph.map(({ sentence, startIndex }, i) => (
+        <Sentence
+          key={startIndex}
+          sentence={sentence}
+          startIndex={startIndex}
+          hideLineBreak={paragraphBlocks && i === 0 && startIndex > 0}
+          showFurigana={showFurigana}
+          showTranslation={showTranslation}
+          grammarAt={grammarAt}
+          vertical={vertical}
+          selectedIndex={indexWithin(selected, startIndex, sentence)}
+          onSelect={selectWord}
+          registerRef={registerSentenceRef}
+          onActivate={setActiveIndex}
+          isActive={activeIndex === startIndex}
+        />
+      ))}
+    </div>
+  ));
+
   const downloadPercent =
     showTranslation && modelProgress && modelProgress.total > 0
       ? Math.min(100, Math.round((modelProgress.loaded / modelProgress.total) * 100))
@@ -656,23 +711,7 @@ export default function Reader({
               vertical ? "mx-auto [writing-mode:vertical-rl]" : "w-full"
             }`}
           >
-            {sentences.map(({ sentence, startIndex }) => (
-              <Sentence
-                key={startIndex}
-                sentence={sentence}
-                startIndex={startIndex}
-                showFurigana={showFurigana}
-                showTranslation={showTranslation}
-                grammarAt={grammarAt}
-                vertical={vertical}
-                dictionary={dictionary}
-                selectedIndex={selected?.index ?? null}
-                onSelect={setSelected}
-                registerRef={registerSentenceRef}
-                onActivate={setActiveIndex}
-                isActive={activeIndex === startIndex}
-              />
-            ))}
+            {chapterText}
             {sentences.length > 0 && endSlot && (
               <div className="mt-10 flex justify-center [writing-mode:horizontal-tb]">{endSlot}</div>
             )}
@@ -708,23 +747,7 @@ export default function Reader({
                 : "overflow-y-auto overflow-x-hidden"
             } ${vertical && activeSentenceText ? "pb-14" : ""}`}
           >
-            {sentences.map(({ sentence, startIndex }) => (
-              <Sentence
-                key={startIndex}
-                sentence={sentence}
-                startIndex={startIndex}
-                showFurigana={showFurigana}
-                showTranslation={showTranslation}
-                grammarAt={grammarAt}
-                vertical={vertical}
-                dictionary={dictionary}
-                selectedIndex={selected?.index ?? null}
-                onSelect={setSelected}
-                registerRef={registerSentenceRef}
-                onActivate={setActiveIndex}
-                isActive={activeIndex === startIndex}
-              />
-            ))}
+            {chapterText}
             {sentences.length > 0 && endSlot && (
               <div className="mt-10 flex justify-center [writing-mode:horizontal-tb]">{endSlot}</div>
             )}

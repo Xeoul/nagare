@@ -57,7 +57,9 @@ export function splitChapters(text: string): Chapter[] {
     }
   }
   flush();
-  return chapters.length > 0 ? chapters : splitIntoParts(text.trim());
+  // One chapter with no title means there were no markers to split at.
+  if (chapters.length === 1 && !chapters[0].title) return splitIntoParts(chapters[0].text);
+  return chapters.length > 0 ? chapters : [{ title: "", text: "" }];
 }
 
 /** The text with chapter marker lines removed — for anything that reads it as plain prose. */
